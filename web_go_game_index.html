@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>GO</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --bg1:#0f172a; --bg2:#0b1220; --card:#fffdfa; --accent1:#36d1dc; --accent2:#5b86e5; --muted:#6a0572;
+    }
+    html,body{height:100%;width:100%;margin:0;font-family:Inter,system-ui,Arial;background:linear-gradient(135deg,var(--bg1),#071018);color:#fff;overflow:hidden}
+    /* background canvas */
+    #bgCanvas{position:fixed;inset:0;z-index:0}
+
+    .layout{position:relative;z-index:5;display:flex;align-items:center;justify-content:center;height:100vh}
+    .card{width:1100px;max-width:98vw;height:86vh;background:rgba(255,255,255,0.02);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,0.45);display:grid;grid-template-columns:360px 1fr;backdrop-filter: blur(8px);overflow:hidden}
+
+    .left{padding:22px;display:flex;flex-direction:column;gap:12px;background:linear-gradient(180deg,rgba(255,255,255,0.03),rgba(255,255,255,0.01));}
+    .logo{font-weight:800;color:var(--accent2);font-size:20px}
+    .section{background:transparent;padding:10px;border-radius:10px}
+    input,select{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:rgba(0,0,0,0.2);color:#fff}
+    button{padding:10px 12px;border-radius:10px;border:none;background:linear-gradient(45deg,var(--accent1),var(--accent2));color:white;font-weight:700;cursor:pointer}
+    .small{font-size:13px;color:#cbd5e1}
+
+    .right{padding:18px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start}
+    .board-wrap{width:100%;display:flex;align-items:center;justify-content:center}
+    canvas#boardCanvas{background:linear-gradient(180deg,#f6e7cf,#ffeecf);border-radius:12px;box-shadow:0 8px 20px rgba(0,0,0,0.25)}
+    .controls{display:flex;gap:8px;margin-top:12px}
+    .status{margin-top:12px;font-weight:700;color:var(--muted)}
+    .players{display:flex;gap:8px;align-items:center}
+    .badge{padding:6px 10px;border-radius:10px;background:linear-gradient(45deg,#f857a6,#ff5858);color:white;font-weight:700}
+
+    /* menu overlay */
+    .menuPanel{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:10}
+    .menuBox{width:600px;max-width:92vw;padding:26px;border-radius:12px;background:linear-gradient(135deg,rgba(255,255,255,0.03),rgba(255,255,255,0.01));box-shadow:0 20px 60px rgba(0,0,0,0.6);backdrop-filter:blur(6px);text-align:center}
+    .menuBox h1{margin:0 0 18px;font-size:34px;color:#fff}
+    .menuBtns{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+    .menuBtns button{padding:14px 18px;font-size:18px;border-radius:12px}
+
+    /* modal */
+    .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.5);z-index:50}
+    .modal .box{width:720px;max-width:92vw;background:#0f1724;padding:18px;border-radius:10px;color:#e6eef8}
+
+    .profileList{display:flex;flex-direction:column;gap:6px}
+
+    @media(max-width:900px){.card{grid-template-columns:1fr;grid-auto-rows:auto;height:98vh;padding:8px}.left{order:2;height:240px;overflow:auto}.right{order:1;padding:12px}}
+  </style>
+</head>
+<body>
+  <canvas id="bgCanvas"></canvas>
+
+  <div class="layout">
+    <div class="card" role="application">
+      <div class="left">
+        <div class="logo">GO</div>
+
+        <div class="section">
+          <div class="small">Player name</div>
+          <input id="playerName" placeholder="Your name" />
+        </div>
+
+        <div class="section">
+          <div class="small">Mode</div>
+          <div class="row">
+            <button id="btnLocal">Local</button>
+            <button id="btnBot">Vs Bot</button>
+            <button id="btnOnline">Online</button>
+          </div>
+          <div class="small" style="margin-top:8px">Board size & stone style</div>
+          <div class="row" style="margin-top:8px">
+            <select id="boardSize"><option>9</option><option selected>13</option><option>19</option></select>
+            <select id="stoneStyle"><option value="classic">Classic</option><option value="colorful">Colorful</option><option value="gloss">Glossy</option></select>
+          </div>
+        </div>
+
+        <div class="section" id="onlinePanel" style="display:none">
+          <div class="small">Online rooms</div>
+          <div class="row">
+            <input id="roomInput" placeholder="room id (or leave blank)" />
+            <button id="createRoom">Create</button>
+          </div>
+          <div style="margin-top:8px" class="row">
+            <button id="joinRoom">Join</button>
+            <button id="refreshRooms">Refresh</button>
+          </div>
+          <div id="roomsList" style="margin-top:10px;max-height:160px;overflow:auto"></div>
+        </div>
+
+        <div class="section">
+          <div class="small">How to play</div>
+          <div class="small" style="margin-top:6px">Click "Play" on the main menu, then choose your mode. This demo implements captures, suicide prevention, and basic ko prevention. End the game by passing both players to trigger scoring.</div>
+          <div style="margin-top:8px"><button id="openHow">Read more</button></div>
+        </div>
+
+        <div class="section">
+          <div class="small">Quick actions</div>
+          <div class="row" style="margin-top:8px">
+            <button id="newGame">New Game</button>
+            <button id="passBtn">Pass</button>
+            <button id="undoBtn">Undo</button>
+          </div>
+        </div>
+
+        <div style="margin-top:auto;font-size:12px;color:#99a9bf;text-align:center">Server-ready: Node.js server (server.js) is included. Host to enable online play.</div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button id="showServer">Server details</button>
+          <button id="exportState">Export</button>
+        </div>
+      </div>
+
+      <div class="right">
+        <div style="display:flex;width:100%;justify-content:space-between;align-items:center">
+          <div class="players"><div class="small">You:</div><div class="badge" id="meBadge">Guest</div></div>
+          <div class="players"><div class="small">Opponent:</div><div class="badge" id="oppBadge">—</div></div>
+        </div>
+
+        <div class="board-wrap">
+          <canvas id="boardCanvas"></canvas>
+        </div>
+
+        <div class="controls">
+          <div class="status" id="status">Turn: Black</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Main menu overlay -->
+  <div class="menuPanel" id="mainMenu">
+    <div class="menuBox">
+      <h1>GO</h1>
+      <div class="menuBtns">
+        <button id="playBtn">▶️ Play</button>
+        <button id="profileBtn">👤 Profile</button>
+        <button id="settingsBtn">⚙️ Settings</button>
+        <button id="howBtn">📖 How to Play</button>
+      </div>
+      <div style="margin-top:10px;color:#8ea6bf;font-size:13px">Menu music & ambient background are enabled. Toggle sounds in Settings.</div>
+    </div>
+  </div>
+
+  <!-- How to play modal -->
+  <div class="modal" id="howModal"><div class="box"><h3>How to play — Quick guide</h3>
+    <p><strong>Goal:</strong> Control more territory than your opponent by surrounding empties and capturing stones.</p>
+    <ul>
+      <li>Players take turns placing one stone on an empty intersection.</li>
+      <li>A stone or connected group with no liberties is captured and removed.</li>
+      <li>Pass when you cannot play. When both players pass consecutively, scoring runs and the winner is declared.</li>
+    </ul>
+    <div style="text-align:right"><button id="closeHow">Close</button></div>
+  </div></div>
+
+  <!-- Settings modal -->
+  <div class="modal" id="settingsModal"><div class="box"><h3>Settings</h3>
+    <div style="display:flex;gap:8px;align-items:center"><label class="small">Menu Music</label><input type="checkbox" id="musicToggle" checked /></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><label class="small">SFX</label><input type="checkbox" id="sfxToggle" checked /></div>
+    <div style="text-align:right;margin-top:10px"><button id="closeSettings">Close</button></div>
+  </div></div>
+
+  <!-- Profile modal -->
+  <div class="modal" id="profileModal"><div class="box"><h3>Profile</h3>
+    <div class="profileList">
+      <div class="small">Name: <span id="profileName">Guest</span></div>
+      <div class="small">Games played: <span id="statGames">0</span></div>
+      <div class="small">Wins vs Bot: <span id="statBotWins">0</span></div>
+      <div class="small">Wins Local: <span id="statLocalWins">0</span></div>
+      <div class="small">Wins Online: <span id="statOnlineWins">0</span></div>
+      <div class="small">Longest capture streak: <span id="statStreak">0</span></div>
+    </div>
+    <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end"><button id="resetProfile">Reset</button><button id="closeProfile">Close</button></div>
+  </div></div>
+
+  <!-- Server info modal -->
+  <div class="modal" id="serverModal"><div class="box"><h3>Server & Hosting</h3>
+    <p>This includes a Node.js server (server.js) using <code>express</code> and <code>socket.io</code>. To host:</p>
+    <ol>
+      <li>Install Node.js 18+ and run <code>npm init -y</code></li>
+      <li>Install dependencies: <code>npm i express socket.io</code></li>
+      <li>Place <code>server.js</code> and your web files in the same folder (public/)</li>
+      <li>Run <code>node server.js</code> and open port 3000 (or set PORT env).</li>
+    </ol>
+    <div style="text-align:right"><button id="closeServer">Close</button></div>
+  </div></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    /*********** Background ambient + particles + floating stones (menu only) ***********/
+    const bg = document.getElementById('bgCanvas');
+    const bgCtx = bg.getContext('2d');
+    let bgW=0,bgH=0;
+    function resizeBG(){ bgW = bg.width = window.innerWidth; bgH = bg.height = window.innerHeight; }
+    window.addEventListener('resize', resizeBG); resizeBG();
+
+    // particles and floating stone objects
+    const particles = [];
+    const stones = [];
+    function rand(min,max){ return Math.random()*(max-min)+min }
+    for(let i=0;i<60;i++) particles.push({x:rand(0,bgW),y:rand(0,bgH),r:rand(0.6,2.2),vx:rand(-0.2,0.2),vy:rand(-0.1,0.1),alpha:rand(0.05,0.25)});
+    for(let i=0;i<14;i++) stones.push({x:rand(0,bgW),y:rand(0,bgH),r:rand(12,34),vx:rand(-0.15,0.15),vy:rand(-0.05,0.05),rot:rand(0,Math.PI*2),color: i%2? '#ffd6a5':'#d1e8ff'});
+
+    function drawBG(time){
+      bgCtx.clearRect(0,0,bgW,bgH);
+      // soft radial gradient
+      const g = bgCtx.createLinearGradient(0,0,bgW,bgH); g.addColorStop(0,'rgba(10,20,30,0.6)'); g.addColorStop(1,'rgba(2,6,10,0.7)');
+      bgCtx.fillStyle = g; bgCtx.fillRect(0,0,bgW,bgH);
+
+      // particles
+      for(const p of particles){
+        p.x += p.vx; p.y += p.vy; p.x = (p.x+bgW)%bgW; p.y = (p.y+bgH)%bgH;
+        bgCtx.beginPath(); bgCtx.fillStyle = `rgba(255,255,255,${p.alpha})`; bgCtx.arc(p.x,p.y,p.r,0,Math.PI*2); bgCtx.fill();
+      }
+
+      // floating stones
+      for(const s of stones){
+        s.x += s.vx; s.y += s.vy; s.rot += 0.001; if(s.x<-50) s.x=bgW+50; if(s.x>bgW+50) s.x=-50; if(s.y<-50) s.y=bgH+50; if(s.y>bgH+50) s.y=-50;
+        bgCtx.save(); bgCtx.translate(s.x,s.y); bgCtx.rotate(Math.sin(s.rot)*0.05);
+        bgCtx.beginPath(); bgCtx.fillStyle = s.color; bgCtx.ellipse(0,0,s.r,s.r*0.9,0,0,Math.PI*2); bgCtx.fill();
+        bgCtx.restore();
+      }
+
+      requestAnimationFrame(drawBG);
+    }
+    requestAnimationFrame(drawBG);
+
+    /*********** Simple WebAudio background music (menu only) & SFX ***********/
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    let musicOn = true, sfxOn = true;
+    // create a looping ambient pad (two oscillators + filter)
+    let musicNodes = null;
+    function startMusic(){ if(!musicOn || musicNodes) return; const o1 = audioCtx.createOscillator(); const o2 = audioCtx.createOscillator(); const g = audioCtx.createGain(); const f = audioCtx.createBiquadFilter();
+      o1.type='sine'; o2.type='sine'; o1.frequency.value=220; o2.frequency.value=330; g.gain.value=0.02; f.type='lowpass'; f.frequency.value=800; o1.connect(g); o2.connect(g); g.connect(f); f.connect(audioCtx.destination);
+      o1.start(); o2.start(); musicNodes={o1,o2,g,f};
+    }
+    function stopMusic(){ if(!musicNodes) return; musicNodes.o1.stop(); musicNodes.o2.stop(); musicNodes.g.disconnect(); musicNodes=null; }
+
+    // simple click and pop SFX
+    function playClick(){ if(!sfxOn) return; const o = audioCtx.createOscillator(); const g = audioCtx.createGain(); o.type='square'; o.frequency.value=800; g.gain.value=0.08; o.connect(g); g.connect(audioCtx.destination); o.start(); g.gain.exponentialRampToValueAtTime(0.0001,audioCtx.currentTime+0.12); setTimeout(()=>{o.stop();},150); }
+    function playPop(){ if(!sfxOn) return; const o = audioCtx.createOscillator(); const g = audioCtx.createGain(); o.type='triangle'; o.frequency.value=240; g.gain.value=0.12; o.connect(g); g.connect(audioCtx.destination); o.start(); g.gain.exponentialRampToValueAtTime(0.0001,audioCtx.currentTime+0.18); setTimeout(()=>{o.stop();},250); }
+
+    /*********** Profile / achievements stored in localStorage ***********/
+    const PROFILE_KEY = 'webgo_profile_v1';
+    function loadProfile(){ const raw=localStorage.getItem(PROFILE_KEY); if(raw) return JSON.parse(raw); const base={name:'Guest',games:0,winsBot:0,winsLocal:0,winsOnline:0,longestStreak:0}; localStorage.setItem(PROFILE_KEY,JSON.stringify(base)); return base; }
+    function saveProfile(p){ localStorage.setItem(PROFILE_KEY,JSON.stringify(p)); }
+    let profile = loadProfile();
+
+    function updateProfileUI(){ document.getElementById('profileName').textContent = profile.name; document.getElementById('statGames').textContent = profile.games; document.getElementById('statBotWins').textContent = profile.winsBot; document.getElementById('statLocalWins').textContent = profile.winsLocal; document.getElementById('statOnlineWins').textContent = profile.winsOnline; document.getElementById('statStreak').textContent = profile.longestStreak; }
+
+    document.getElementById('profileBtn').addEventListener('click', ()=>{ profile = loadProfile(); updateProfileUI(); document.getElementById('profileModal').style.display='flex'; });
+    document.getElementById('closeProfile').addEventListener('click', ()=>{ document.getElementById('profileModal').style.display='none'; });
+    document.getElementById('resetProfile').addEventListener('click', ()=>{ if(confirm('Reset profile stats?')){ profile={name:profile.name,games:0,winsBot:0,winsLocal:0,winsOnline:0,longestStreak:0}; saveProfile(profile); updateProfileUI(); }});
+
+    // allow editing name from the left panel
+    const playerNameInput = document.getElementById('playerName'); playerNameInput.value = profile.name || '';
+    playerNameInput.addEventListener('change', ()=>{ profile.name = playerNameInput.value || 'Guest'; saveProfile(profile); updateProfileUI(); document.getElementById('meBadge').textContent = profile.name; });
+
+    /*********** Existing game logic (kept & extended) ***********/
+    // --- UI state ---
+    const btnLocal = document.getElementById('btnLocal');
+    const btnBot = document.getElementById('btnBot');
+    const btnOnline = document.getElementById('btnOnline');
+    const onlinePanel = document.getElementById('onlinePanel');
+    const meBadge = document.getElementById('meBadge');
+    const oppBadge = document.getElementById('oppBadge');
+    const statusEl = document.getElementById('status');
+    const boardSizeSel = document.getElementById('boardSize');
+    const stoneStyleSel = document.getElementById('stoneStyle');
+    const howModal = document.getElementById('howModal');
+    const serverModal = document.getElementById('serverModal');
+    const roomsList = document.getElementById('roomsList');
+
+    let mode = 'local'; // local | bot | online
+    let vsBot = false;
+    let socket = null;
+    let roomId = null;
+
+    // --- Game state ---
+    const canvas = document.getElementById('boardCanvas');
+    const ctx = canvas.getContext('2d');
+    let N = parseInt(boardSizeSel.value,10);
+    let board = []; // 0 empty, 1 black, 2 white
+    let currentPlayer = 1; // black starts
+    let meColor = 1; // in online mode tells which color this client is
+    let history = [];
+    let lastBoardHashes = new Set();
+    let passCount = 0;
+
+    function initBoard(){
+      N = parseInt(boardSizeSel.value,10);
+      board = Array.from({length:N},()=>Array(N).fill(0));
+      currentPlayer = 1; history = []; lastBoardHashes = new Set(); passCount = 0; pushHistory();
+      resizeCanvas(); draw(); updateStatus();
+    }
+
+    function pushHistory(){ history.push({board:clone(board),player:currentPlayer}); if(history.length>200) history.shift(); }
+    function clone(b){ return b.map(r=>r.slice()); }
+    function boardHash(b){ return JSON.stringify(b); }
+
+    // responsive canvas
+    function resizeCanvas(){
+      const margin = 40;
+      const width = Math.min(window.innerWidth,1100) - margin - 360; // right area minus left panel
+      const height = window.innerHeight - margin - 120;
+      let size = Math.min(width, height);
+      if(window.innerWidth < 900){ // mobile fallback
+        size = Math.min(window.innerWidth-40, window.innerHeight-220);
+      }
+      canvas.width = Math.max(240, size);
+      canvas.height = canvas.width;
+      draw();
+    }
+    window.addEventListener('resize', resizeCanvas);
+
+    function draw(){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      const margin = canvas.width*0.04;
+      const cell = (canvas.width - margin*2)/(N-1);
+      // board background
+      ctx.fillStyle = '#ffefdb'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.strokeStyle = '#b86b53'; ctx.lineWidth = 1.8;
+      for(let i=0;i<N;i++){
+        const x = margin + i*cell; ctx.beginPath(); ctx.moveTo(x,margin); ctx.lineTo(x,canvas.height-margin); ctx.stroke();
+        const y = margin + i*cell; ctx.beginPath(); ctx.moveTo(margin,y); ctx.lineTo(canvas.width-margin,y); ctx.stroke();
+      }
+
+      // optional star points
+      if(N>=9){
+        const pts = N===19?[3,9,15]: (N===13?[3,6,9]:[2,4,6]);
+        ctx.fillStyle = '#b86b53';
+        for(const a of pts) for(const b of pts) ctx.beginPath(), ctx.arc(margin+a*cell, margin+b*cell, Math.max(2,cell*0.07),0,Math.PI*2), ctx.fill();
+      }
+
+      // stones
+      for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+        const s = board[r][c]; if(!s) continue;
+        const x = margin + c*cell; const y = margin + r*cell;
+        // style selection
+        const style = stoneStyleSel.value;
+        if(style==='classic'){
+          ctx.beginPath(); ctx.arc(x,y,cell*0.42,0,Math.PI*2); ctx.fillStyle = s===1? '#111':'#eee'; ctx.fill(); ctx.lineWidth=1; ctx.strokeStyle='rgba(0,0,0,0.25)'; ctx.stroke();
+        } else if(style==='colorful'){
+          ctx.beginPath(); ctx.arc(x,y,cell*0.42,0,Math.PI*2); ctx.fillStyle = s===1? '#ff4757':'#1e90ff'; ctx.fill(); ctx.lineWidth=1; ctx.strokeStyle='rgba(0,0,0,0.25)'; ctx.stroke();
+        } else { // gloss
+          const grad = ctx.createRadialGradient(x-cell*0.12,y-cell*0.12,cell*0.02,x,y,cell*0.42);
+          if(s===1){ grad.addColorStop(0,'#555'); grad.addColorStop(1,'#000'); }
+          else { grad.addColorStop(0,'#fff'); grad.addColorStop(1,'#ccc'); }
+          ctx.beginPath(); ctx.arc(x,y,cell*0.42,0,Math.PI*2); ctx.fillStyle = grad; ctx.fill(); ctx.strokeStyle='rgba(0,0,0,0.25)'; ctx.stroke();
+        }
+      }
+    }
+
+    function inside(r,c){ return r>=0 && c>=0 && r<N && c<N }
+    function neighbors(r,c){ return [[r-1,c],[r+1,c],[r,c-1],[r,c+1]].filter(([a,b])=>inside(a,b)); }
+    function groupAndLiberties(r,c,boardState){
+      const color = boardState[r][c]; const visited = new Set(); const stack=[[r,c]]; const group=[]; let libs=0;
+      while(stack.length){ const [x,y] = stack.pop(); const key=x+','+y; if(visited.has(key)) continue; visited.add(key); group.push([x,y]);
+        for(const [nx,ny] of neighbors(x,y)){
+          if(boardState[nx][ny]===0) libs++;
+          else if(boardState[nx][ny]===color){ if(!visited.has(nx+','+ny)) stack.push([nx,ny]); }
+        }
+      }
+      return {group,libs};
+    }
+    function cloneBoard(b){ return b.map(r=>r.slice()); }
+    function removeGroup(group){ for(const [r,c] of group) board[r][c]=0; }
+
+    function tryPlace(r,c,fromRemote){
+      if(board[r][c]!==0) return false;
+      const newBoard = cloneBoard(board); newBoard[r][c]=currentPlayer;
+      const enemy = currentPlayer===1?2:1; let toRemove=[];
+      for(const [nr,nc] of neighbors(r,c)) if(newBoard[nr][nc]===enemy){ const res = groupAndLiberties(nr,nc,newBoard); if(res.libs===0) toRemove.push(...res.group); }
+      if(toRemove.length) for(const [ar,ac] of toRemove) newBoard[ar][ac]=0;
+      const mineRes = groupAndLiberties(r,c,newBoard); if(mineRes.libs===0) return false; // suicide
+      const ph = boardHash(newBoard); if(lastBoardHashes.has(ph)) return false; // basic ko
+
+      board = newBoard; lastBoardHashes.add(boardHash(board)); pushHistory();
+      currentPlayer = enemy; updateStatus(); draw();
+
+      // if local or bot, handle bot
+      if(!fromRemote){
+        if(mode==='online' && socket && roomId){ socket.emit('move', {room:roomId,r,c,player:currentPlayer===2?1:2}); }
+        if(mode==='bot' && currentPlayer===2){ setTimeout(botMove,500); }
+      }
+
+      // sound
+      playClick();
+      if(toRemove.length) playPop();
+
+      return true;
+    }
+
+    canvas.addEventListener('click',(e)=>{
+      const rect = canvas.getBoundingClientRect(); const margin = canvas.width*0.04; const cell = (canvas.width - margin*2)/(N-1);
+      const x = e.clientX - rect.left; const y = e.clientY - rect.top; const c = Math.round((x - margin)/cell); const r = Math.round((y - margin)/cell);
+      if(!(r>=0&&r<N&&c>=0&&c<N)) return;
+      // online: only allow moves if it's your turn
+      if(mode==='online'){
+        if(!roomId) return alert('Join a room first');
+        if(meColor!==currentPlayer) return; // not your turn
+        const ok = tryPlace(r,c,false);
+        if(!ok) flash('Illegal move');
+      } else {
+        const ok = tryPlace(r,c,false);
+        if(!ok) flash('Illegal move');
+      }
+    });
+
+    function botMove(){
+      let empties=[]; for(let r=0;r<N;r++)for(let c=0;c<N;c++) if(board[r][c]===0) empties.push({r,c}); if(!empties.length) return;
+      // try random until valid
+      for(let i=0;i<200;i++){ const m = empties[Math.floor(Math.random()*empties.length)]; if(tryPlace(m.r,m.c,false)) return; }
+    }
+
+    function updateStatus(){ statusEl.textContent = `Turn: ${currentPlayer===1?'Black':'White'}`; }
+    function flash(msg){ const t = document.createElement('div'); t.textContent=msg; Object.assign(t.style,{position:'fixed',right:'20px',top:'20px',padding:'10px 12px',background:'#0b1220',color:'#fff',borderRadius:'8px',boxShadow:'0 8px 20px rgba(0,0,0,0.35)'}); document.body.appendChild(t); setTimeout(()=>t.remove(),1400); }
+
+    // history/undo
+    function undo(){ if(history.length<=1) return; history.pop(); const h = history[history.length-1]; board=clone(h.board); currentPlayer=h.player; draw(); updateStatus(); }
+
+    // --- Online (socket.io) ---
+    function connectSocket(){
+      if(socket) socket.disconnect();
+      socket = io();
+
+      socket.on('connect', ()=>{ console.log('connected',socket.id); flash('Connected to server'); refreshRooms(); });
+
+      socket.on('rooms', (rooms)=>{ renderRooms(rooms); });
+
+      socket.on('joined', ({room,playerName:other, color})=>{
+        roomId = room; meBadge.textContent = playerNameInput.value||profile.name||'You'; oppBadge.textContent = other||'Opponent'; meColor = color; currentPlayer = 1; updateStatus(); flash('Joined room '+room);
+      });
+
+      socket.on('move', (data)=>{
+        const {r,c,player} = data;
+        currentPlayer = player;
+        const ok = tryPlace(r,c,true);
+        if(!ok) console.warn('remote move invalid');
+      });
+
+      socket.on('opponent-left', ()=>{ flash('Opponent left'); oppBadge.textContent='—'; });
+
+      socket.on('error_msg', (m)=>{ alert(m); });
+    }
+
+    function renderRooms(rooms){ roomsList.innerHTML = ''; if(!rooms||!rooms.length) { roomsList.textContent='(no open rooms)'; return; } for(const r of rooms){ const el=document.createElement('div'); el.textContent = `${r.id} — ${r.count}/2`; el.style.padding='6px'; el.style.borderBottom='1px solid rgba(255,255,255,0.03)'; const joinBtn=document.createElement('button'); joinBtn.textContent='Join'; joinBtn.style.marginLeft='8px'; joinBtn.onclick=()=>joinRoom(r.id); el.appendChild(joinBtn); roomsList.appendChild(el); } }
+
+    function createRoom(){ if(!socket) return alert('Not connected'); socket.emit('create_room', {name: playerNameInput.value||profile.name||'Guest'}); }
+    function joinRoom(id){ if(!socket) return alert('Not connected'); socket.emit('join_room', {room:id,name: playerNameInput.value||profile.name||'Guest'}); }
+    function refreshRooms(){ if(!socket) return; socket.emit('list_rooms'); }
+
+    // UI wiring
+    btnLocal.onclick = ()=>{ mode='local'; onlinePanel.style.display='none'; vsBot=false; playerInfoSet(); initBoard(); hideMenu(); }
+    btnBot.onclick = ()=>{ mode='bot'; onlinePanel.style.display='none'; vsBot=true; playerInfoSet(); initBoard(); hideMenu(); }
+    btnOnline.onclick = ()=>{ mode='online'; onlinePanel.style.display='block'; if(!socket) connectSocket(); playerInfoSet(); initBoard(); hideMenu(); }
+
+    boardSizeSel.onchange = ()=>{ initBoard(); }
+    stoneStyleSel.onchange = ()=>{ draw(); }
+
+    document.getElementById('createRoom').onclick = ()=>{ createRoom(); }
+    document.getElementById('joinRoom').onclick = ()=>{ const id = document.getElementById('roomInput').value.trim(); if(!id) return alert('Enter room id'); joinRoom(id); }
+    document.getElementById('refreshRooms').onclick = refreshRooms;
+
+    document.getElementById('openHow').onclick = ()=>{ howModal.style.display='flex'; }
+    document.getElementById('closeHow').onclick = ()=>{ howModal.style.display='none'; }
+    document.getElementById('showServer').onclick = ()=>{ serverModal.style.display='flex'; }
+    document.getElementById('closeServer').onclick = ()=>{ serverModal.style.display='none'; }
+
+    document.getElementById('newGame').onclick = ()=>{ initBoard(); }
+    document.getElementById('passBtn').onclick = ()=>{ passCount++; currentPlayer = currentPlayer===1?2:1; updateStatus(); if(mode==='online' && socket && roomId) socket.emit('pass',{room:roomId,player:profile.name||'Player'}); if(passCount>=2) endGame(); }
+    document.getElementById('undoBtn').onclick = ()=>{ undo(); }
+    document.getElementById('exportState').onclick = ()=>{ prompt('Board state JSON', JSON.stringify({N,board,currentPlayer})); }
+
+    // main menu interactions
+    const mainMenu = document.getElementById('mainMenu');
+    document.getElementById('playBtn').addEventListener('click', ()=>{ // open mode section visually - we'll just hide menu so left panel available
+      hideMenu();
+    });
+    document.getElementById('settingsBtn').addEventListener('click', ()=>{ document.getElementById('settingsModal').style.display='flex'; });
+    document.getElementById('howBtn').addEventListener('click', ()=>{ document.getElementById('howModal').style.display='flex'; });
+    function hideMenu(){ mainMenu.style.display='none'; if(musicOn) startMusic(); }
+
+    // settings modal
+    document.getElementById('settingsModal').querySelector('#closeSettings').addEventListener('click', ()=>{ document.getElementById('settingsModal').style.display='none'; musicOn = document.getElementById('musicToggle').checked; sfxOn = document.getElementById('sfxToggle').checked; if(!musicOn) stopMusic(); else startMusic(); });
+    // how modal close
+    document.getElementById('howModal').querySelector('#closeHow').addEventListener('click', ()=>{ document.getElementById('howModal').style.display='none'; });
+
+    // profile modal wiring done earlier
+
+    // show server modal
+    document.getElementById('showServer').addEventListener('click', ()=>{ document.getElementById('serverModal').style.display='flex'; });
+    document.getElementById('closeServer').addEventListener('click', ()=>{ document.getElementById('serverModal').style.display='none'; });
+
+    // auto init
+    updateProfileUI(); initBoard();
+
+    // attempt to connect automatically (optional)
+    try{ connectSocket(); }catch(e){ console.warn('socket connect failed',e); }
+
+    /*********** Scoring & End detection ***********/
+    function floodFillTerritory(boardState){
+      const N = boardState.length; const visited = Array.from({length:N},()=>Array(N).fill(false));
+      let blackScore=0, whiteScore=0;
+      for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+        if(boardState[r][c]!==0) continue;
+        if(visited[r][c]) continue;
+        // BFS empty region
+        const q=[[r,c]]; visited[r][c]=true; let idx=0; let region=[]; let touchesBlack=false; let touchesWhite=false;
+        while(idx<q.length){ const [y,x]=q[idx++]; region.push([y,x]); for(const [dy,dx] of [[1,0],[-1,0],[0,1],[0,-1]]){ const ny=y+dy,nx=x+dx; if(ny<0||nx<0||ny>=N||nx>=N) continue; if(visited[ny][nx]) continue; if(boardState[ny][nx]===0){ visited[ny][nx]=true; q.push([ny,nx]); } else if(boardState[ny][nx]===1) touchesBlack=true; else if(boardState[ny][nx]===2) touchesWhite=true; }}
+        if(touchesBlack && !touchesWhite) blackScore += region.length;
+        if(touchesWhite && !touchesBlack) whiteScore += region.length;
+      }
+      // count stones
+      let blackStones=0, whiteStones=0;
+      for(let r=0;r<N;r++) for(let c=0;c<N;c++){ if(boardState[r][c]===1) blackStones++; if(boardState[r][c]===2) whiteStones++; }
+      return {black: blackScore+blackStones, white: whiteScore+whiteStones, blackStones, whiteStones, territoryBlack:blackScore, territoryWhite:whiteScore};
+    }
+
+    function endGame(){
+      // compute final score and show modal
+      const res = floodFillTerritory(board);
+      const winner = res.black>res.white? 'Black':'White';
+      // update profile stats (simple: increment games, increment winner count depending on mode)
+      profile.games = (profile.games||0)+1;
+      if(mode==='bot' && winner==='Black'){ profile.winsBot = (profile.winsBot||0)+1; }
+      if(mode==='local' && winner==='Black'){ profile.winsLocal = (profile.winsLocal||0)+1; }
+      saveProfile(profile); updateProfileUI();
+
+      // show modal
+      const mb = document.createElement('div'); mb.style.position='fixed'; mb.style.inset='0'; mb.style.display='flex'; mb.style.alignItems='center'; mb.style.justifyContent='center'; mb.style.zIndex='60';
+      const box = document.createElement('div'); box.style.background='#071426'; box.style.padding='18px'; box.style.borderRadius='12px'; box.style.color='#e6eef8'; box.style.width='420px'; box.style.textAlign='center';
+      box.innerHTML = `<h3>Game Over — ${winner} wins</h3><div style="margin-top:8px">Black: ${res.black} (stones ${res.blackStones}, territory ${res.territoryBlack})<br>White: ${res.white} (stones ${res.whiteStones}, territory ${res.territoryWhite})</div>`;
+      const replay = document.createElement('button'); replay.textContent='Play Again'; replay.style.margin='12px'; replay.onclick = ()=>{ document.body.removeChild(mb); initBoard(); };
+      const menu = document.createElement('button'); menu.textContent='Menu'; menu.style.margin='12px'; menu.onclick = ()=>{ document.body.removeChild(mb); mainMenu.style.display='flex'; stopMusic(); };
+      box.appendChild(replay); box.appendChild(menu);
+      mb.appendChild(box); document.body.appendChild(mb);
+    }
+
+    /*********** Start menu music if enabled (menu only) ***********/
+    // use musicOn variable declared earlier
+    if(musicOn) startMusic();
+
+  </script>
+</body>
+</html>
